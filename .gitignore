@@ -1,0 +1,8 @@
+bin/
+obj/
+spt-path.txt
+__pycache__/
+*.user
+.vs/
+tools/navpaint/
+dist/

@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pathing Fixes, SPT 5.0 (IL2CPP, BepInEx 6). The SPT folder comes from spt-path.txt (gitignored) or -p:SPTPath. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PathingFixes</AssemblyName>
+    <RootNamespace>PathingFixes</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Authors>Fums</Authors>
+    <Copyright>Copyright © 2026 Fums</Copyright>
+    <Version>1.0.0</Version>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- No PDB, and source paths mapped, so the DLL carries no local path. -->
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <SPTPath Condition="'$(SPTPath)' == '' And Exists('$(MSBuildThisFileDirectory)spt-path.txt')">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)spt-path.txt').Trim())</SPTPath>
+    <BepInEx>$(SPTPath)\BepInEx</BepInEx>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(BepInEx)\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepInEx)\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepInEx)\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepInEx)\core\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(BepInEx)\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(BepInEx)\interop\*.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Only src/ is the plugin: tools/ holds offline scripts (a Unity editor script among them), dist/ the release. -->
+  <ItemGroup>
+    <Compile Remove="tools\**;assets\**;dist\**" />
+    <None Remove="tools\**;dist\**" />
+  </ItemGroup>
+
+  <!-- Navmesh data ships next to the DLL: fills\<map>-navmesh.{bundle,json} and rooms\<map>-rooms.json + <map>-room-<n>.bundle,
+       where src/Fills/NavmeshFills.cs and src/Rooms/RoomFloors.cs read them. -->
+  <ItemGroup>
+    <None Update="assets\fills\**" Link="fills\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets\rooms\**" Link="rooms\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
