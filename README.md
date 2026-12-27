@@ -1,5 +1,7 @@
 # Pathing Fixes
 
+The navmesh on post 1.0 is mostly fine as BSG actually did a good job with it this time around. However, there are a few gaps which are mostly exposed by Orbits pathing; this mod aims to fix that.
+
 Bots in SPT 5.0 can't get to a lot of the map. They won't path through some doors even after they've been unlocked, loads of locked rooms have no navmesh inside, and big parts of Shoreline, Woods and Interchange are missing it completely. This mod fixes that.
 
 Bots can also open the new padlocked doors now, but only from the side the padlock is on.
