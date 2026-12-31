@@ -33,7 +33,7 @@ Extract the zip into your SPT folder. There's no server part.
 
 If you play with Fika, everyone needs it, and so does the headless.
 
-If you had an older version, delete `BepInEx/plugins/PathingFixes` first.
+To update, extract it over the old one.
 
 ## Settings
 
@@ -49,23 +49,53 @@ This is for people making mods, skip it if you're just playing.
 
 Your mod can use the navmesh stuff in here. Nothing in it changes the game until you call it.
 
-**`PathingFixes.PathingApi`**
+**Minefields and sniper zones**
 
-- `TryCalculatePath` gets a path between two points and tells you if it goes all the way. `TryCalculatePathInto` does the same but fills your own list
-- `SampleOnMesh` finds the nearest navmesh to a point, `PathLength` gives you the length of a path
-- `GetDoorLink` gets a door's navmesh link, `IsAddedDoorLink` says if it's one this mod added
+- `IsNoGo(position)` says if a spot is in a minefield or sniper zone that's switched on, so you don't send bots there to die
+- `NoGoZones()` gives you every minefield and sniper zone on the map, switched off ones too (check `zone.enabled`)
+
+It's only those two. Fires and barbed wire aren't in it.
+
+**Paths**
+
+- `TryCalculatePath` gets a path between two points and tells you if it goes all the way
+- `TryCalculatePathInto` does the same but fills your own list
+- `SampleOnMesh` finds the nearest navmesh to a point
+- `PathLength` gives you the length of a path
+
+**Doors and gates**
+
 - `IsDoorwayBlocked` says if bots are kept out of a doorway or gate right now
-- `AddLink` joins two bits of navmesh, like over a gap or through a hole in a fence. It snaps the ends to the navmesh, retries if it doesn't join and goes away when the raid ends. `LinkState` tells you if it worked, `RemoveLink` takes it out
-- `BlockArea` cuts a box out of the navmesh so bots walk around it, for as long as you want. `UnblockArea` puts it back, `IsAreaBlocked` checks it
-- `IsNoGo` says if a point is in a minefield or sniper zone that's switched on. `NoGoZones` lists them all
+- `GetDoorLink` gets a door's navmesh link
+- `IsAddedDoorLink` says if this mod added that link. Their names all start with `AddedDoorLinkPrefix`
+- `DoorLinksBuilt` is true once the door links are in for the raid
+
+**Changing the navmesh**
+
+- `AddLink` joins two bits of navmesh, like over a gap or through a hole in a fence. It retries if it doesn't join and goes away when the raid ends
+- `LinkState` tells you if your link worked, `RemoveLink` takes it out
+- `BlockArea` cuts a box out of the navmesh so bots walk around it, for as long as you want
+- `UnblockArea` puts it back, `IsAreaBlocked` says if it's still there
 - `NavAgentType` is what you need if you add your own links with `NavMesh.AddLink`
+- `SetNavAgentType` is for mods that swap in their own navmesh
 
-Events: `DoorLinksReady`, `PadlockOpened` and `DoorwayBlockChanged`.
+**Events**
 
-**`PathingFixes.PadlockApi`**
+- `DoorLinksReady` when the door links are in at the start of a raid
+- `PadlockOpened` when a padlock comes off, with the bot that did it (null if it was a player)
+- `DoorwayBlockChanged` when a doorway or gate gets blocked or opened up
+- `DebugLines` lets you draw your own lines in `Draw navmesh`
+
+**Padlocks**
+
+These are in `PathingFixes.PadlockApi`, everything above is in `PathingFixes.PathingApi`.
 
 - `IsPadlocked` says if a door or crate has a padlock on it
 - `CanOpenFrom` says if a bot can open it from where it's standing
+- `All` gives you everything with a padlock this raid, opened or not
+- `TryGetDoorFrame` gives you the middle of the door and which side the padlock is on
+- `HasLink` says if a padlocked door has a link through it, `ThroughLink` gives you both ends of it
+- `IsDoorwayBlocked` and `NavAgentType` are in here too, same as above
 
 You can reference the DLL, or find it by name so your mod still runs without this one:
 
