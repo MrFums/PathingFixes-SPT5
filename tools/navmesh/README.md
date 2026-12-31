@@ -1,29 +1,32 @@
 # Navmesh tools
 
-Offline navmesh tools behind Pathing Fixes' navmesh fills (`tools/navpaint`) and room floors (`tools/rooms`):
-read the map's 1.3.5 colliders, rebake the navmesh in Unity, merge the rebake with the stock navmesh tile by tile,
-and read or strip Detour tiles inside Unity `NavMeshData`.
+Scripts for rebaking a map's navmesh outside the game. The added rooms and areas are cut out of these bakes.
 
-## Needs
-- `SPT_ROOT`: the SPT 5.0 game folder.
-- `NAVPILOT_WORK`: a work folder (a Unity project `NavPilot` is created in it on the first bake).
-- `PYTHON`: Python with UnityPy 1.25+ and numpy. `UNITY`: the Unity 2022.3 editor executable.
+You need Unity 2022.3, and Python with `UnityPy` (1.25 or newer) and `numpy`. Set these first:
 
-## Rebake one map
-    bash run_map.sh <bundle id> <scene folder> <AI scene> [report map id]
-    # e.g. bash run_map.sh shoreline shorline shoreline_AI Shoreline
+- `SPT_ROOT`: your SPT 5.0 folder
+- `NAVPILOT_WORK`: an empty folder to work in
+- `UNITY`: the Unity editor exe
+- `PYTHON`: your Python, if it isn't `python`
 
-1. `mapinfo.py`: scene levels, NavMeshSurface volume and layer mask, the stock bake settings.
-2. `export.py`: every collider, NavMeshModifier and NavMeshModifierVolume from the level files into a binary
-   source list. Leaves out the LevelBorder layer (29), door leaves and loot objects.
-3. `bake.sh` + `NavPilotBake.cs`: bakes with the stock agent settings, builds the bundle.
-4. `merge2.py` (+ `comp.py`, `tilestrip.py`, `doorways.json`): stock clone plus variants `n_main5`, `n_main1`,
-   `n_loot`, `n_clean5`, `n_full`. `tools/rooms/rooms.py` cuts the room floors out of `n_full`.
+Then, for Shoreline:
 
-## Libraries
-- `comp.py`: Detour tile reader, connected areas per file.
-- `tilestrip.py`: keeps only chosen polygons of a tile. The BV tree must keep Unity's layout: exactly
-  `2 x polyCount` nodes, real leaf boxes copied, never recomputed (see `DEVELOPMENT.md`, navmesh fills).
-- `vaultcand.py`: navmesh border edges and tile helpers (used by `tools/rooms` and `tools/navpaint/paintprep.py`).
+```
+bash run_map.sh shoreline shorline shoreline_AI Shoreline
+```
 
-The other tools find this folder through `NAVTOOLS`, or by default at `tools/navmesh` in this repo.
+That's the bundle id, the scene folder (the game really spells it `shorline`), the AI scene and the map id.
+
+It runs these in order:
+
+1. `mapinfo.py` finds the map's levels and bake settings
+2. `export.py` gets the colliders, without doors, loot and the map border
+3. `bake.sh` bakes them in Unity with `NavPilotBake.cs`
+4. `merge2.py` merges the bake with the game's navmesh. It writes a few versions, the rooms use `n_full`
+
+The rest:
+
+- `comp.py` reads navmesh tiles and finds which parts are connected
+- `tilestrip.py` cuts a tile down to the polygons you want. The BV tree needs exactly 2 nodes per polygon, with the leaf boxes copied from the original. Get it wrong and `SamplePosition` can't find some of the floor
+- `vaultcand.py` finds navmesh edges
+- `labsdark.py` makes the Blackout Labs navmesh from the normal Labs one
