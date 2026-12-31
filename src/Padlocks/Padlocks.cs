@@ -49,6 +49,7 @@ namespace PathingFixes
             internal Vector3 ThroughA, ThroughB;   // 0 none, 1 one-way from the padlock side, 2 two-way, -1 no navmesh either side
             internal float SyncAt;                 // no new link before this: a carve just lifted, or the last link didn't join
             internal int SyncTries;
+            internal DoorStrip Strip;              // floor through the doorway, for the few doors that need it
 
             internal string Name => Target.Id;
             internal bool IsDoor => Door != null;
@@ -67,17 +68,6 @@ namespace PathingFixes
             ["door_custom_AZS_old_00003"] = new Vector3(1f, 0f, 0f),
         };
 
-        // Doors bots must not unlock: the leaf swings out onto a small padlock-side landing, so the bot that opened it
-        // is pinned between the leaf and the railing (Customs Dorms 2nd floor, outdoor stairs: repeated STUCK PROBE /
-        // LEAF DETOUR at (179.6, 2.85, 186.2), 2026-12-16). While padlocked: no link through, refused from both sides.
-        // Once a player shoots the padlock it behaves like any opened padlocked door (two-way link).
-        private static readonly HashSet<string> NoBotUnlock = new HashSet<string>
-        {
-            "door_custom_Obshezhitie_00010",
-        };
-
-        internal static bool BotsMayUnlock(Entry e) => !NoBotUnlock.Contains(e.Name);
-
         internal static List<Entry> Entries
         {
             get
@@ -94,6 +84,7 @@ namespace PathingFixes
                         foreach (var old in _entries)
                         {
                             RemoveThrough(old);
+                            DropStrip(old);
                         }
                     }
                     _builtFor = world.Pointer;
@@ -111,6 +102,7 @@ namespace PathingFixes
                 foreach (var e in _entries)
                 {
                     RemoveThrough(e);
+                    DropStrip(e);
                 }
             }
             _entries = null;
@@ -234,13 +226,6 @@ namespace PathingFixes
                     names.Add($"{e.Name} ({(e.IsDoor ? "door" : "crate")}, {e.Target.DoorState}{(e.Trigger._isDone ? ", shot" : "")})");
                 }
                 PathingFixesPlugin.Log.LogInfo($"Padlocks: {list.Count} padlocked object(s): {string.Join(", ", names)}");
-                foreach (var e in list)
-                {
-                    if (!BotsMayUnlock(e))
-                    {
-                        PathingFixesPlugin.Log.LogInfo($"Padlock {e.Name}: bots never unlock it (its leaf pins the opener on the landing); players still can");
-                    }
-                }
                 TestCounters.Add("navmesh.padlocks", list.Count);
             }
             catch (Exception ex)
@@ -281,20 +266,20 @@ namespace PathingFixes
             {
                 return;
             }
-            int want = IsLive(e) ? (BotsMayUnlock(e) ? 1 : 0) : 2;
+            int want = IsLive(e) ? 1 : 2;
             if (e.ThroughMode == want || Time.time < e.SyncAt)
             {
                 return;
             }
             RemoveThrough(e);
-            if (want == 0)
-            {
-                e.ThroughMode = 0;
-                return;
-            }
             var n = Normal(e);
             var c = e.Leaf.center;
             c.y = e.Leaf.min.y + 0.3f;
+            if (DoorStrip.For(e.Name))
+            {
+                SyncStrip(e, want, c, n);
+                return;
+            }
             bool padOk = Beside(c, n, out var pad, out string padWhy), farOk = Beside(c, -n, out var far, out string farWhy);
             if (!padOk || !farOk)
             {
@@ -343,6 +328,46 @@ namespace PathingFixes
             }
             e.SyncTries = 0;
             Event(e, $"link through the doorway: {(want == 1 ? "one-way from the padlock side" : "two-way")}");
+        }
+
+        private static void SyncStrip(Entry e, int want, Vector3 door, Vector3 front)
+        {
+            string why = null;
+            e.Strip ??= DoorStrip.Make(door, front, out why);
+            if (e.Strip != null)
+            {
+                e.ThroughA = e.Strip.Outside;
+                e.ThroughB = e.Strip.Inside;
+                if (!e.Strip.Join(want == 2))
+                {
+                    why = "a link was refused";
+                }
+                else if (!Carries(e.ThroughA, e.ThroughB))
+                {
+                    why = "no path over it: " + e.Strip.Why();
+                }
+            }
+            if (why == null)
+            {
+                e.ThroughMode = want;
+                e.SyncTries = 0;
+                Event(e, $"floor through the doorway: {(want == 1 ? "one-way from the padlock side" : "two-way")}");
+                return;
+            }
+            DropStrip(e);
+            e.SyncTries++;
+            e.SyncAt = Time.time + 2f;
+            if (e.SyncTries >= SyncTriesMax)
+            {
+                e.ThroughMode = -1;
+                Event(e, $"no floor through the doorway after {SyncTriesMax} tries: {why}");
+            }
+        }
+
+        private static void DropStrip(Entry e)
+        {
+            e.Strip?.Remove();
+            e.Strip = null;
         }
 
         // Navmesh on one side of a doorway: right beside it, or up to 3 m straight out when the floor by the door was left
@@ -423,7 +448,7 @@ namespace PathingFixes
 
         internal static void RemoveThrough(Entry e)
         {
-            if (e.ThroughMode > 0)
+            if (e.ThroughMode > 0 && e.Strip == null)
             {
                 try
                 {
@@ -704,7 +729,7 @@ namespace PathingFixes
                         {
                             continue;
                         }
-                        if (!Padlocks.BotsMayUnlock(e) || Padlocks.SideOf(e, p.Position) < 0f)
+                        if (Padlocks.SideOf(e, p.Position) < 0f)
                         {
                             if (e.BlockUntil > Time.time)
                             {
@@ -750,7 +775,7 @@ namespace PathingFixes
             {
                 return true;
             }
-            return !e.IsDoor || Padlocks.BotsMayUnlock(e) && Padlocks.SideOf(e, position) >= 0f;
+            return !e.IsDoor || Padlocks.SideOf(e, position) >= 0f;
         }
 
         // Every padlocked object this raid, shot or not (tests and tools).

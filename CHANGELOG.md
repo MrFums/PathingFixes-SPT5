@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-First full release, for SPT 5.0. Same build as pre-release 2.
+First full release, for SPT 5.0.
 
 - Added navmesh to the big areas that had none on Shoreline, Woods and Interchange
 - Added navmesh to Blackout Labs, which had none (skipped if another mod already adds it)

@@ -16,6 +16,7 @@ missing: navmesh fills (Shoreline, Woods, Interchange) and room floors (rooms be
 | `src/Fills` | `NavmeshFills`: swaps in a map's navmesh fill at raid start, after its checks pass. |
 | `src/Rooms` | `RoomFloors`: per-room navmesh pieces, live while one of the room's doors is unlocked. |
 | `src/Doors/DoorGaps.cs` | Links through doorways with floor on both sides but none under the door. |
+| `src/Doors/DoorStrip.cs` | A strip of floor straight through a doorway whose floor stops to one side of the door. |
 | `src/RaidEnd.cs` | Clears every list of map objects (doors, gates, padlocks, rooms) once the raid's world is gone. |
 | `assets/fills`, `assets/rooms` | The navmesh data. The build copies them to `fills/` and `rooms/` next to the DLL. |
 | `tools/navmesh` | Offline navmesh tools: collider export, Unity rebake, stock/rebake merge, Detour tile reader and stripper. |
@@ -72,6 +73,11 @@ have no handling for them. `Padlocks`:
   (5 tries, 2 s apart), then logged as never joined. The two-way link is made 1 s after the doorway's carve lifts, so
   its ends aren't sampled while the carve may still be in the mesh. That is a safeguard: the Customs links that
   failed (Pump Station, Tamozhnya, AZS) had the wrong agent type (below).
+- A doorway whose floor stops to one side of the door gets a strip of floor straight through it instead of one link
+  (`DoorStrip`, 2026-12-31). Customs `door_custom_Obshezhitie_00010` (3 story dorms, outside stairs to the 2nd floor) is
+  the only one so far: its single link ran at an angle and walked bots into the frame, which was first blamed on the leaf
+  and got the door barred for bots (2026-12-16 to 2026-12-31). The strip must stop short of the map's own floor, or its
+  link joins the map to itself. Walked 4 of 4 in and out, the first with the padlock on.
 - Crates and safes open from any side.
 - Each side's navmesh is looked for 1.2, 1.8, 2.4, then 3 m out from the door (2026-12-27), and floor behind a wall is
   not taken. A side with nothing is logged with the door's position and the reason.

@@ -23,7 +23,7 @@ You probably won't notice much if this is the only bot mod you run. It opens the
 
 - It doesn't tell bots where to go, and it doesn't touch spawns, loot or how they fight
 - It doesn't fix every spot. Maps I haven't named keep the game's navmesh, they only get the room and door fixes
-- A few rooms still don't work, and there's one padlocked door at Customs dorms bots leave alone because they got stuck behind it
+- A few rooms still don't work
 
 If a game update changes the navmesh on Shoreline, Woods or Interchange, that map goes back to the game's one until I update the mod.
 

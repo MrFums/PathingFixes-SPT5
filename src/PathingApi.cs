@@ -76,7 +76,7 @@ namespace PathingFixes
         }
 
         // The map's main navmesh: the largest NavMeshData loaded.
-        private static NavMeshData LargestMesh()
+        internal static NavMeshData LargestMesh()
         {
             NavMeshData best = null;
             float area = -1f;
