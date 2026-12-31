@@ -10,6 +10,8 @@ namespace PathingFixes
         private static readonly MethodInfo Inc =
             Type.GetType("RaidTest.Counters, RaidTest")?.GetMethod("Inc", new[] { typeof(string), typeof(int) });
 
+        internal static bool On => Inc != null;
+
         internal static void Add(string key, int by = 1)
         {
             if (Inc == null)

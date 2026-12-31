@@ -10,7 +10,7 @@ namespace PathingFixes
     public static partial class PathingApi
     {
         // The door links Pathing Fixes makes are named with this prefix; the map's own links aren't.
-        public const string AddedDoorLinkPrefix = Doorways.LinkName;
+        public const string AddedDoorLinkPrefix = DoorLinks.LinkName;
 
         // The navmesh door link of a door, stock or added; null if it has none (or no raid). Walks the doors
         // controller's list (a few hundred links): cache the result rather than calling it every frame.
@@ -56,8 +56,8 @@ namespace PathingFixes
         }
 
         // Whether the doorway is cut out of the navmesh right now, so no bot route goes through it:
-        //  - a Door: its link's closed carver is carving (locked, or a padlock refusal);
-        //  - a Switch or ExfiltrationDoor gate: Pathing Fixes' blockers on it are carving (not open yet).
+        //  - a Door that is locked (unless a mod has let bots through it), or a padlock refusal;
+        //  - a Switch or ExfiltrationDoor gate that Pathing Fixes found standing in the way and that isn't open yet.
         // False for anything else, or a door with no link. A shut but unlocked door is not blocked: bots open it.
         // A padlocked door is not blocked either (only from the padlock side; see PadlockApi.CanOpenFrom).
         public static bool IsDoorwayBlocked(MonoBehaviour doorway)
@@ -68,17 +68,7 @@ namespace PathingFixes
             }
             try
             {
-                if (Gates.TryGetBlocked(doorway, out bool gate))
-                {
-                    return gate;
-                }
-                var wio = doorway.TryCast<WorldInteractiveObject>();
-                if (wio == null)
-                {
-                    return false;
-                }
-                NavMeshObstacle carver = GetDoorLink(wio)?.Carver_Closed;
-                return carver != null && carver.enabled && carver.carving;
+                return Barriers.IsUp(doorway);
             }
             catch
             {

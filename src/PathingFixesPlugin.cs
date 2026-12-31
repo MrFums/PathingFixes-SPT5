@@ -6,15 +6,13 @@ using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using PathingFixes.Doors;
-using PathingFixes.Paths;
 using PathingFixes.Rooms;
 using UnityEngine;
 
 namespace PathingFixes
 {
     // Pathing Fixes (SPT 5.0, game 1.3.5): lets bots path through the doors, padlocks and gates of the game's own navmesh.
-    //  - Doors: door links for locked, breachable and padlocked doors; switch and exfil gates block until they open.
-    //  - Paths: bot route requests are answered from the live navmesh, so they see the door links.
+    //  - Doors: the door links the maps miss; locked doors and shut gates are cut out of the navmesh until they open.
     //  - Padlocks: the 1.3 shootable padlocks on doors, crates and safes (PadlockApi for other mods).
     //  - Debug: an in-raid wireframe of the navmesh and its links (config [Debug] "Draw navmesh").
     //  - Fills and rooms: navmesh fills for holes in the game's navmesh (Shoreline, Woods, Interchange) and room floors
@@ -42,9 +40,7 @@ namespace PathingFixes
                 // floors below are built on it.
                 Fills.NavmeshFills.Bind(Config);
                 Fills.NavmeshFills.Hook(harmony);
-                Doorways.Hook(harmony);
-                Gates.Hook(harmony);
-                LiveRoutes.Hook(harmony);
+                DoorLinks.Hook(harmony);
                 RoomFloors.Bind(Config);
                 RoomFloors.Hook(harmony);
                 NavmeshView.Bind(Config);
@@ -56,7 +52,7 @@ namespace PathingFixes
                 Log.LogError($"{Name} failed to start: {ex}");
                 throw;
             }
-            Log.LogInfo($"{Name} {Version} loaded (doorways, gates, live routes, padlocks, room floors)");
+            Log.LogInfo($"{Name} {Version} loaded (doors, gates, padlocks, room floors)");
         }
 
         // A game method this mod hooks must exist on this build; a missing one stops the load with its name.
@@ -72,14 +68,17 @@ namespace PathingFixes
 
         private void Update()
         {
+            RaidEnd.Tick();
             PadlockWatcher.Tick();
             // Links and area blocks other mods asked for (PathingApi): nothing to do until one does.
             try
             {
-                Gates.Tick();
+                DoorWatch.Tick();
+                Barriers.Tick();
                 ManagedLinks.Tick();
                 AreaBlocks.Tick();
                 RoomFloors.Tick();
+                DoorGaps.Tick();
             }
             catch (Exception ex)
             {

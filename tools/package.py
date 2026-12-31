@@ -1,7 +1,8 @@
-"""Builds the release from a Release build: dist/PathingFixes-<version>/BepInEx/plugins/PathingFixes/ and
-dist/PathingFixes-<version>.zip (the DLL, LICENSE, fills/ and rooms/; nothing else). The version comes from PathingFixes.csproj.
+"""Builds the release from a Release build: dist/PathingFixes-<version>-spt5/BepInEx/plugins/PathingFixes/ and
+dist/PathingFixes-<version>-spt5.zip (the DLL, LICENSE, fills/ and rooms/; nothing else). The version comes from PathingFixes.csproj.
 
-usage: python tools/package.py [--build]     --build runs `dotnet build -c Release` first"""
+usage: python tools/package.py [--build] [--pre=2]     --build runs `dotnet build -c Release` first; --pre=2 names the
+zip <version>-pre2. Every zip ends in -spt5."""
 import os, re, shutil, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -26,7 +27,8 @@ for sub in ("fills", "rooms"):
 if not os.path.isfile(os.path.join(OUT, "PathingFixes.dll")):
     sys.exit("PathingFixes.dll missing from the build output; build first")
 
-name = f"PathingFixes-{version}"
+pre = next((a[6:] for a in sys.argv[1:] if a.startswith("--pre=")), "")
+name = f"PathingFixes-{version}{'-pre' + pre if pre else ''}-spt5"
 stage = os.path.join(ROOT, "dist", name)
 plugin = os.path.join(stage, "BepInEx", "plugins", "PathingFixes")
 shutil.rmtree(stage, ignore_errors=True)

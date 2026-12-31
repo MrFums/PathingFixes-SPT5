@@ -42,6 +42,12 @@ namespace PathingFixes
             }
         }
 
+        internal static void Clear()
+        {
+            Zones.Clear();
+            _world = IntPtr.Zero;
+        }
+
         private static void Find()
         {
             Zones.Clear();

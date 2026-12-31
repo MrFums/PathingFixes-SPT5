@@ -14,12 +14,12 @@ using Object = UnityEngine.Object;
 namespace PathingFixes.Fills
 {
     // Navmesh fills (2026-12-17). For a few maps the game's navmesh leaves out large areas players walk on (Shoreline's
-    // fields and hills, Woods, Interchange's outskirts). fills/<map>-navmesh.bundle is the map's own navmesh with only
+    // fields and hills, Woods, Interchange's outskirts). fills/<map>-fill.bundle is the map's own navmesh with only
     // the hand-painted areas filled in from an offline rebake of the map's colliders: every stock tile kept as is, a
     // rebaked tile only where the paint adds floor joined to the play area, nothing inside BSG's blocker walls.
     //
     // Swapped in before BotsController.Init (after PathingApi's agent-type guess, before the door links and room floors
-    // are built on it). Safe order: the manifest (fills/<map>-navmesh.json) must match the game's navmesh (name, agent
+    // are built on it). Safe order: the manifest (fills/<map>-fill.json) must match the game's navmesh (name, agent
     // type, bounds, sample points on its floor), the bundle is added and its fill points must be found, and only then
     // is the game's data emptied in place (NavMesh.RemoveAllNavMeshData is a dead icall on this build). Any failure
     // before that keeps the game's navmesh untouched. A game update that changes the map's navmesh fails the manifest.
@@ -34,7 +34,7 @@ namespace PathingFixes.Fills
         private const float PointReach = 0.25f;    // m sideways from the recorded point
         private const float PointHeight = 1.5f;    // m up or down (detail mesh vs polygon centre)
 
-        private static ConfigEntry<bool> _enabled;
+        private static ConfigEntry<bool> _enabled, _darkLabs;
         private static readonly Dictionary<string, ConfigEntry<bool>> MapToggles = new Dictionary<string, ConfigEntry<bool>>();
         private static NavMeshDataInstance _instance;
         private static NavMeshData _added;
@@ -61,6 +61,8 @@ namespace PathingFixes.Fills
                 "Fill the large areas some maps' navmesh leaves out (Shoreline, Woods, Interchange), so bots can walk there. Takes effect next raid.");
             foreach (var (id, name) in Maps)
                 MapToggles[id] = config.Bind("Navmesh fills", name, true, $"Use the navmesh fill on {name}. Takes effect next raid.");
+            _darkLabs = config.Bind("Navmesh fills", "Blackout Labs", true,
+                "Blackout Labs has no navmesh in the game. Give it normal Labs' one. Takes effect next raid.");
         }
 
         internal static void Hook(Harmony harmony)
@@ -80,6 +82,11 @@ namespace PathingFixes.Fills
                 string map = MapId();
                 NavMeshData stock = StockData();
                 agentType = stock?.buildSettings.agentTypeID ?? 0;
+                if (map == DarkLabs)
+                {
+                    agentType = AddMissing(map, agentType);
+                    return;
+                }
                 if (!MapToggles.TryGetValue(map, out var toggle))
                 {
                     return;
@@ -90,8 +97,8 @@ namespace PathingFixes.Fills
                     return;
                 }
                 string dir = Path.Combine(Path.GetDirectoryName(typeof(NavmeshFills).Assembly.Location) ?? "", "fills");
-                string file = Path.Combine(dir, map + "-navmesh.bundle");
-                string manifestFile = Path.Combine(dir, map + "-navmesh.json");
+                string file = Path.Combine(dir, map + "-fill.bundle");
+                string manifestFile = Path.Combine(dir, map + "-fill.json");
                 if (!File.Exists(file) || !File.Exists(manifestFile))
                 {
                     PathingFixesPlugin.Log.LogWarning($"Navmesh fill: no fill files for '{map}', the game's navmesh is used");
@@ -156,6 +163,58 @@ namespace PathingFixes.Fills
                 // Always told: PathingApi's guess (the largest mesh) can pick a fill kept from an earlier raid.
                 PathingApi.SetNavAgentType(agentType);
             }
+        }
+
+        // Blackout Labs ships without a navmesh at all (R_F, 2026-12-26). It is normal Labs' building, so it gets the
+        // game's own navmesh from normal Labs, unchanged (tools/navmesh/labsdark.py). Left alone when floor is already
+        // there: a game update that brings one, or another mod's (SAIN ZZAP loads one). Returns the agent type.
+        private const string DarkLabs = "laboratory_dark";
+
+        private static int AddMissing(string map, int agentType)
+        {
+            if (!_enabled.Value || !_darkLabs.Value)
+            {
+                PathingFixesPlugin.Log.LogInfo($"Navmesh fill: off for '{map}' in the config");
+                return agentType;
+            }
+            string dir = Path.Combine(Path.GetDirectoryName(typeof(NavmeshFills).Assembly.Location) ?? "", "fills");
+            string file = Path.Combine(dir, map + "-fill.bundle"), manifestFile = Path.Combine(dir, map + "-fill.json");
+            if (!File.Exists(file) || !File.Exists(manifestFile))
+            {
+                PathingFixesPlugin.Log.LogWarning($"Navmesh fill: no navmesh files for '{map}'");
+                return agentType;
+            }
+            var points = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestFile)).stockPoints;
+            int before = Found(points);
+            if (before > points.Length / 10)
+            {
+                PathingFixesPlugin.Log.LogInfo($"Navmesh fill: '{map}' already has a navmesh ({before}/{points.Length} floor points), left alone");
+                return agentType;
+            }
+            NavMeshData data = Load(file);
+            if (data == null)
+            {
+                PathingFixesPlugin.Log.LogWarning($"Navmesh fill: '{map}' bundle has no navmesh");
+                return agentType;
+            }
+            _instance = NavMesh.AddNavMeshData(data);
+            int after = _instance.valid ? Found(points) : 0;
+            if (after < Needed(points))
+            {
+                if (_instance.valid)
+                {
+                    NavMesh.RemoveNavMeshData(_instance);
+                }
+                _instance = default;
+                PathingFixesPlugin.Log.LogWarning($"Navmesh fill: '{map}' navmesh doesn't fit, not used ({after}/{points.Length} floor points)");
+                return agentType;
+            }
+            data.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            _added = data;
+            Ours.Add(data.Pointer);
+            LiveMap = map;
+            PathingFixesPlugin.Log.LogInfo($"Navmesh fill: '{map}' has no navmesh of its own, normal Labs' added (floor points {after}/{points.Length})");
+            return data.buildSettings.agentTypeID;
         }
 
         private static void Release()

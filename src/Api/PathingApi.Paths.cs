@@ -1,12 +1,10 @@
 using System.Collections.Generic;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace PathingFixes
 {
-    // Path helpers: the same live-navmesh queries Pathing Fixes uses for bot routes, with the SPT 5.0 corner array
-    // copied out to managed memory. Read-only. Main thread only (one shared NavMeshPath). No overloads, so each can
+    // Path helpers: live-navmesh queries, with the SPT 5.0 corner array copied out to managed memory. Read-only. Main thread only (one shared NavMeshPath). No overloads, so each can
     // be found by name with GetMethod(name).
     public static partial class PathingApi
     {
@@ -90,15 +88,6 @@ namespace PathingFixes
                 length += (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
             }
             return length;
-        }
-
-        // The same query with the game's own corner array, for the bots' route requests.
-        internal static bool TryRoute(Vector3 from, Vector3 to, out Il2CppStructArray<Vector3> corners, out bool complete)
-        {
-            bool found = Calculate(from, to);
-            corners = found ? _apiPath.corners : null;
-            complete = found && _apiPath.status == NavMeshPathStatus.PathComplete;
-            return found;
         }
 
         private static bool Calculate(Vector3 from, Vector3 to)

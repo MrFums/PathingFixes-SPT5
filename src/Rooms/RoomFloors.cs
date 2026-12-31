@@ -16,10 +16,11 @@ namespace PathingFixes.Rooms
     // Room floors: the game's navmesh has no floor in many rooms behind doors (most locked rooms, marked rooms
     // included), so bots can open the door but never walk in to loot. For each such room an offline rebake of the
     // map's own colliders gives a small navmesh holding only that room's floor (rooms/<map>-room-<n>.bundle, listed in
-    // rooms/<map>-rooms.json with its doorway). It is added only once the room's door is unlocked, together with a
-    // short link through the doorway, and kept only if a bot could really walk from the corridor to the room's middle
-    // through it (checked with the navmesh and with rays at knee and chest height). A room that fails is taken out
-    // again and logged; the game's own navmesh is never changed.
+    // rooms/<map>-rooms.json with its doorways). It is added only once a door of the room is unlocked, together with a
+    // short link through that doorway, and kept only if a bot could really walk from the corridor to the room's middle
+    // through it (checked with the navmesh and with rays at knee and chest height). A room can have several doorways:
+    // each has its own door and link, so a door that is still locked stays shut in the navmesh from both sides. A
+    // doorway that fails is taken out again and logged; the game's own navmesh is never changed.
     internal static class RoomFloors
     {
         private const float DoorSearch = 2.0f;     // m from the doorway to the door's hinge
@@ -28,26 +29,61 @@ namespace PathingFixes.Rooms
         // little further from the doorway, for an end that lies where the open door leaf carves the floor.
         private static readonly float[] LinkPush = { 0f, 0.5f };
         private const float RecheckSeconds = 1.5f;  // carving after a door moves settles over a few frames
-        private const float TickSeconds = 0.5f;
+        private const float TickSeconds = 0.25f, UnlockSettle = 0.5f, RetrySeconds = 2f;
+        private const int TriesMore = 2;
 
         private sealed class Room
         {
             internal string Id;
-            internal Vector3 Center, Gate, Dir, In, Out;
+            internal Vector3 Center;
             internal NavMeshData Data;
-            internal Door Door;
             internal NavMeshDataInstance Mesh;
+            internal readonly List<Gate> Gates = new List<Gate>();
+
+            internal bool Live
+            {
+                get
+                {
+                    foreach (Gate g in Gates)
+                    {
+                        if (g.Live) return true;
+                    }
+                    return false;
+                }
+            }
+        }
+
+        // One doorway of a room.
+        private sealed class Gate
+        {
+            internal Room Room;
+            internal string Name;
+            internal Vector3 Mid, Dir, In, Out;
+            internal Door Door;
             internal NavMeshLinkInstance Link;
             internal bool Live, Failed;
-            internal int Reach;
-            internal float CheckAt;
+            internal int Reach, Tries;
+            internal float CheckAt, AddAt;
             internal Vector3 Outside, Inside;
         }
 
         private static ConfigEntry<bool> _enabled;
         private static readonly List<Room> Rooms = new List<Room>();
+
+        // One of this map's rooms is behind the door.
+        internal static bool Has(Door door)
+        {
+            foreach (Room room in Rooms)
+            {
+                foreach (Gate gate in room.Gates)
+                {
+                    if (!gate.Failed && gate.Door != null && gate.Door.Id == door.Id) return true;
+                }
+            }
+            return false;
+        }
+
         private static readonly Dictionary<string, NavMeshData> Cache = new Dictionary<string, NavMeshData>();
-        private static GameWorld _world;
         private static float _next;
 
         internal static void Bind(ConfigFile config)
@@ -60,8 +96,6 @@ namespace PathingFixes.Rooms
         {
             var init = PathingFixesPlugin.Require(AccessTools.Method(typeof(BotsController), nameof(BotsController.Init)), "BotsController.Init");
             harmony.Patch(init, postfix: new HarmonyMethod(typeof(RoomFloors), nameof(AfterBotsInit)) { priority = Priority.Low });
-            var changed = PathingFixesPlugin.Require(AccessTools.Method(typeof(NavMeshDoorLink), nameof(NavMeshDoorLink.OnDoorStateChanged)), "NavMeshDoorLink.OnDoorStateChanged");
-            harmony.Patch(changed, postfix: new HarmonyMethod(typeof(RoomFloors), nameof(AfterDoorStateChange)));
         }
 
         public static void AfterBotsInit()
@@ -82,77 +116,62 @@ namespace PathingFixes.Rooms
             }
         }
 
-        // The door's link reports every state change; a room behind it goes live the moment it is unlocked, so a bot
-        // that just opened it can walk straight in.
-        public static void AfterDoorStateChange(NavMeshDoorLink __instance, EDoorState nextstate)
+        // A door has a new state (DoorWatch). A room behind it goes live a moment after the unlock: the cut on the locked
+        // door is still in the navmesh for a few frames, and floor joined to it then would end at the hole.
+        internal static void OnDoor(Door door, EDoorState now)
         {
-            if (Rooms.Count == 0 || nextstate == EDoorState.Locked)
+            foreach (Room room in Rooms)
             {
-                return;
-            }
-            try
-            {
-                Door door = __instance.Door;
-                if (door == null)
+                foreach (Gate gate in room.Gates)
                 {
-                    return;
-                }
-                foreach (Room room in Rooms)
-                {
-                    if (room.Failed || room.Door == null || room.Door.Pointer != door.Pointer)
+                    if (gate.Failed || gate.Door == null || gate.Door.Pointer != door.Pointer)
                     {
                         continue;
                     }
-                    if (room.Live)
+                    if (gate.Live)
                     {
-                        room.CheckAt = Time.time + RecheckSeconds;
+                        gate.CheckAt = Time.time + RecheckSeconds;
                     }
-                    else if (!LockedAcross(room))
+                    else if (now != EDoorState.Locked)
                     {
-                        Activate(room, "door " + nextstate);
+                        gate.AddAt = Time.time + UnlockSettle;
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                PathingFixesPlugin.Log.LogError("Room floors (door change): " + ex);
-            }
         }
 
-        // Doors opened some other way (no link, a breach, another mod): checked twice a second.
+        // Also catches a second door in the same doorway, unlocked later than the room's own.
         internal static void Tick()
         {
-            if (Rooms.Count == 0 || Time.time < _next)
+            if (Rooms.Count == 0 || Time.time < _next && _next - Time.time <= TickSeconds)
             {
                 return;
             }
             _next = Time.time + TickSeconds;
-            if (Singleton<GameWorld>.Instance != _world)
-            {
-                Clear();
-                return;
-            }
             foreach (Room room in Rooms)
             {
-                if (room.Failed || room.Door == null)
+                foreach (Gate gate in room.Gates)
                 {
-                    continue;
-                }
-                if (!room.Live && room.Door.DoorState != EDoorState.Locked && !LockedAcross(room))
-                {
-                    Activate(room, "door " + room.Door.DoorState);
-                }
-                else if (room.Live && room.CheckAt > 0f && Time.time >= room.CheckAt)
-                {
-                    room.CheckAt = 0f;
-                    string bad = Check(room, room.Outside, room.Inside);
-                    if (bad != null)
+                    if (gate.Failed || gate.Door == null)
                     {
-                        // try the other link length once more, then give up on the room
-                        Remove(room);
-                        PathingFixesPlugin.Log.LogInfo($"Room floor {room.Id}: recheck failed ({bad}), door {room.Door.DoorState}");
-                        room.Reach++;
-                        Activate(room, "recheck");
+                        continue;
+                    }
+                    if (!gate.Live && Time.time >= gate.AddAt && gate.Door.DoorState != EDoorState.Locked && !LockedAcross(gate))
+                    {
+                        Activate(gate, "door " + gate.Door.DoorState);
+                    }
+                    else if (gate.Live && gate.CheckAt > 0f && Time.time >= gate.CheckAt)
+                    {
+                        gate.CheckAt = 0f;
+                        string bad = Check(gate, gate.Outside, gate.Inside);
+                        if (bad != null)
+                        {
+                            // try the other link length once more, then give up on the doorway
+                            Remove(gate);
+                            PathingFixesPlugin.Log.LogInfo($"Room floor {gate.Name}: recheck failed ({bad}), door {gate.Door.DoorState}");
+                            gate.Reach++;
+                            Activate(gate, "recheck");
+                        }
                     }
                 }
             }
@@ -165,12 +184,15 @@ namespace PathingFixes.Rooms
             {
                 return "factory4_day";
             }
+            if (map == "laboratory_dark")
+            {
+                return "laboratory"; // the same building
+            }
             return map.StartsWith("sandbox", StringComparison.Ordinal) ? "sandbox" : map;
         }
 
         private static void Load()
         {
-            _world = Singleton<GameWorld>.Instance;
             string map = MapId();
             string dir = Path.Combine(Path.GetDirectoryName(typeof(RoomFloors).Assembly.Location) ?? "", "rooms");
             string list = Path.Combine(dir, map + "-rooms.json");
@@ -188,39 +210,44 @@ namespace PathingFixes.Rooms
                 }
             }
             _doors = doors;
-            int listed = 0, noDoor = 0, noData = 0;
+            int listed = 0, noDoor = 0, noData = 0, doorways = 0;
             using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(list)))
             {
                 foreach (JsonElement r in doc.RootElement.GetProperty("rooms").EnumerateArray())
                 {
                     listed++;
                     string id = r.GetProperty("id").GetString();
-                    JsonElement gates = r.GetProperty("gates");
-                    if (gates.GetArrayLength() != 1)
-                    {
-                        // more than one doorway: not handled yet (one door decides when the room goes live)
-                        noDoor++;
-                        continue;
-                    }
-                    JsonElement g = gates[0];
                     var room = new Room
                     {
                         Id = id,
                         Center = r.TryGetProperty("goal", out JsonElement goal) && goal.ValueKind == JsonValueKind.Array ? Vec(goal) : Vec(r.GetProperty("center")),
-                        Gate = Vec(g.GetProperty("mid")),
-                        Dir = Vec(g.GetProperty("dir")).normalized,
-                        In = Vec(g.GetProperty("in")),
                     };
-                    if (g.GetProperty("out").ValueKind != JsonValueKind.Array)
+                    JsonElement gates = r.GetProperty("gates");
+                    foreach (JsonElement g in gates.EnumerateArray())
                     {
-                        noDoor++;
-                        continue;
+                        if (g.GetProperty("out").ValueKind != JsonValueKind.Array)
+                        {
+                            continue;
+                        }
+                        var gate = new Gate
+                        {
+                            Room = room,
+                            Name = gates.GetArrayLength() == 1 ? id : id + " doorway " + (room.Gates.Count + 1),
+                            Mid = Vec(g.GetProperty("mid")),
+                            Dir = Vec(g.GetProperty("dir")).normalized,
+                            In = Vec(g.GetProperty("in")),
+                            Out = Vec(g.GetProperty("out")),
+                        };
+                        gate.Door = DoorAcross(gate) ?? NearestDoor(doors, gate.Mid);
+                        // no door: the game left this floor out on purpose or by mistake; we can't tell, so that
+                        // doorway gets no link
+                        if (gate.Door != null)
+                        {
+                            room.Gates.Add(gate);
+                        }
                     }
-                    room.Out = Vec(g.GetProperty("out"));
-                    room.Door = DoorAcross(room) ?? NearestDoor(doors, room.Gate);
-                    if (room.Door == null)
+                    if (room.Gates.Count == 0)
                     {
-                        // no door: the game left this floor out on purpose or by mistake; we can't tell, so leave it
                         noDoor++;
                         continue;
                     }
@@ -231,18 +258,22 @@ namespace PathingFixes.Rooms
                         continue;
                     }
                     Rooms.Add(room);
+                    doorways += room.Gates.Count;
                 }
             }
             int open = 0;
             foreach (Room room in Rooms)
             {
-                if (room.Door.DoorState != EDoorState.Locked && !LockedAcross(room))
+                foreach (Gate gate in room.Gates)
                 {
-                    open++;
-                    Activate(room, "door " + room.Door.DoorState + " at start");
+                    if (gate.Door.DoorState != EDoorState.Locked && !LockedAcross(gate))
+                    {
+                        open++;
+                        Activate(gate, "door " + gate.Door.DoorState + " at start");
+                    }
                 }
             }
-            PathingFixesPlugin.Log.LogInfo($"Room floors: '{map}' {listed} listed, {Rooms.Count} behind a door ({open} unlocked at start, the rest wait for their door), {noDoor} skipped (no single door), {noData} without data");
+            PathingFixesPlugin.Log.LogInfo($"Room floors: '{map}' {listed} listed, {Rooms.Count} behind {doorways} door(s) ({open} unlocked at start, the rest wait for their door), {noDoor} skipped (no door found), {noData} without data");
             TestCounters.Add("navmesh.rooms.listed", Rooms.Count);
         }
 
@@ -276,10 +307,10 @@ namespace PathingFixes.Rooms
         private static int PlayerLayer => _playerLayer != -2 ? _playerLayer : (_playerLayer = LayerMask.NameToLayer("Player"));
 
         // The door whose leaf a ray along the doorway link hits (knee and chest height); a locked one first.
-        private static Door DoorAcross(Room room)
+        private static Door DoorAcross(Gate gate)
         {
             Door found = null;
-            foreach (Door d in DoorsAcross(room))
+            foreach (Door d in DoorsAcross(gate))
             {
                 if (found == null || d.DoorState == EDoorState.Locked)
                 {
@@ -289,9 +320,9 @@ namespace PathingFixes.Rooms
             return found;
         }
 
-        private static bool LockedAcross(Room room)
+        private static bool LockedAcross(Gate gate)
         {
-            foreach (Door d in DoorsAcross(room))
+            foreach (Door d in DoorsAcross(gate))
             {
                 if (d.DoorState == EDoorState.Locked)
                 {
@@ -301,10 +332,10 @@ namespace PathingFixes.Rooms
             return false;
         }
 
-        private static List<Door> DoorsAcross(Room room)
+        private static List<Door> DoorsAcross(Gate gate)
         {
             var list = new List<Door>();
-            Vector3 from = room.Out - room.Dir * 0.3f, to = room.In + room.Dir * 0.3f;
+            Vector3 from = gate.Out - gate.Dir * 0.3f, to = gate.In + gate.Dir * 0.3f;
             foreach (float h in new[] { 0.5f, 1.3f })
             {
                 Vector3 a = from + Vector3.up * h, b = to + Vector3.up * h;
@@ -322,7 +353,7 @@ namespace PathingFixes.Rooms
 
         // The door a collider belongs to: a Door above it, or a door whose name starts the collider's name
         // (leaves like "..._Door_COLLIDER" sit beside their Door, not under it) within 2 m of the hit.
-        private static Door DoorOf(Collider c, Vector3 at)
+        internal static Door DoorOf(Collider c, Vector3 at)
         {
             Door up = c.GetComponentInParent<Door>();
             if (up != null)
@@ -360,6 +391,10 @@ namespace PathingFixes.Rooms
             return d.transform.position;
         }
 
+        // People, and volumes a body walks through.
+        internal static bool WalkedThrough(Collider c) =>
+            c.GetComponentInParent<Player>() != null || (PlayerLayer >= 0 && Physics.GetIgnoreLayerCollision(PlayerLayer, c.gameObject.layer));
+
         private static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         // Bundles hold the same internal file name, so each is unloaded (assets kept) before the next loads.
@@ -393,61 +428,72 @@ namespace PathingFixes.Rooms
             return found;
         }
 
-        private static void Activate(Room room, string why)
+        private static void Activate(Gate gate, string why)
         {
             string bad = "no link length left";
-            for (; room.Reach < LinkPush.Length; room.Reach++)
+            for (; gate.Reach < LinkPush.Length; gate.Reach++)
             {
-                bad = TryAdd(room, LinkPush[room.Reach]);
+                bad = TryAdd(gate, LinkPush[gate.Reach]);
                 if (bad == null)
                 {
-                    room.CheckAt = Time.time + RecheckSeconds;
-                    PathingFixesPlugin.Log.LogInfo($"Room floor {room.Id} added ({why}, door {room.Door.name}, link try {room.Reach + 1})");
+                    gate.CheckAt = Time.time + RecheckSeconds;
+                    PathingFixesPlugin.Log.LogInfo($"Room floor {gate.Name} added ({why}, door {gate.Door.name}, link try {gate.Reach + 1})");
                     TestCounters.Add("navmesh.rooms.added");
                     return;
                 }
-                Remove(room);
+                Remove(gate);
             }
-            Fail(room, bad);
+            if (gate.Tries++ < TriesMore)
+            {
+                // The navmesh round a door that has just been unlocked can take longer to close up.
+                gate.Reach = 0;
+                gate.AddAt = Time.time + RetrySeconds;
+                return;
+            }
+            Fail(gate, bad);
         }
 
-        private static string TryAdd(Room room, float push)
+        private static string TryAdd(Gate gate, float push)
         {
-            room.Mesh = NavMesh.AddNavMeshData(room.Data);
+            Room room = gate.Room;
+            if (!room.Mesh.valid)
+            {
+                room.Mesh = NavMesh.AddNavMeshData(room.Data);
+            }
             if (!room.Mesh.valid)
             {
                 return "navmesh refused the room floor";
             }
-            room.Live = true;
-            Vector3 outside = room.Out - room.Dir * push;
-            Vector3 inside = room.In + room.Dir * push;
+            gate.Live = true;
+            Vector3 outside = gate.Out - gate.Dir * push;
+            Vector3 inside = gate.In + gate.Dir * push;
             if (!NavMesh.SamplePosition(outside, out NavMeshHit hitOut, 0.5f, NavMesh.AllAreas) ||
                 !NavMesh.SamplePosition(inside, out NavMeshHit hitIn, 0.5f, NavMesh.AllAreas))
             {
                 return "no floor at the doorway ends";
             }
-            room.Outside = hitOut.position;
-            room.Inside = hitIn.position;
-            room.Link = NavMesh.AddLink(new NavMeshLinkData
+            gate.Outside = hitOut.position;
+            gate.Inside = hitIn.position;
+            gate.Link = NavMesh.AddLink(new NavMeshLinkData
             {
-                startPosition = room.Outside,
-                endPosition = room.Inside,
+                startPosition = gate.Outside,
+                endPosition = gate.Inside,
                 width = 0f,
                 costModifier = -1f,
                 bidirectional = true,
                 area = 0,
                 agentTypeID = PathingApi.NavAgentType,
             });
-            if (!room.Link.valid)
+            if (!gate.Link.valid)
             {
                 return "navmesh refused the doorway link";
             }
-            return Check(room, room.Outside, room.Inside);
+            return Check(gate, gate.Outside, gate.Inside);
         }
 
         // Walkable for real: the corridor reaches the room's middle along the navmesh, and nothing solid but the door
         // stands across the link (knee and chest height). Paths that end short of the room count as failures.
-        private static string Check(Room room, Vector3 outside, Vector3 inside)
+        private static string Check(Gate gate, Vector3 outside, Vector3 inside)
         {
             var path = new NavMeshPath();
             if (!NavMesh.CalculatePath(outside, inside, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)
@@ -459,7 +505,7 @@ namespace PathingFixes.Rooms
                 return "doorway link not used by paths";
             }
             Vector3 from = outside;
-            if (!NavMesh.SamplePosition(room.Center, out NavMeshHit hitMid, 0.6f, NavMesh.AllAreas))
+            if (!NavMesh.SamplePosition(gate.Room.Center, out NavMeshHit hitMid, 0.6f, NavMesh.AllAreas))
             {
                 return "no floor at the room's middle";
             }
@@ -477,8 +523,7 @@ namespace PathingFixes.Rooms
                 {
                     Collider c = hit.collider;
                     // people, and volumes a body walks through (Lighthouse's Treatment zones): not in the way
-                    if (c == null || c.GetComponentInParent<Player>() != null ||
-                        (PlayerLayer >= 0 && Physics.GetIgnoreLayerCollision(PlayerLayer, c.gameObject.layer)))
+                    if (c == null || WalkedThrough(c))
                     {
                         continue;
                     }
@@ -513,44 +558,50 @@ namespace PathingFixes.Rooms
             return len;
         }
 
-        private static void Fail(Room room, string why)
+        private static void Fail(Gate gate, string why)
         {
-            Remove(room);
-            room.Failed = true;
-            PathingFixesPlugin.Log.LogWarning($"Room floor {room.Id} not added: {why} (door {room.Door?.name})");
+            Remove(gate);
+            gate.Failed = true;
+            PathingFixesPlugin.Log.LogWarning($"Room floor {gate.Name} not added: {why} (door {gate.Door?.name})");
             TestCounters.Add("navmesh.rooms.failed");
         }
 
-        private static void Remove(Room room)
+        // The doorway's link goes; the room's floor goes with its last live doorway.
+        private static void Remove(Gate gate)
         {
-            if (room.Link.valid)
+            if (gate.Link.valid)
             {
-                NavMesh.RemoveLink(room.Link);
+                NavMesh.RemoveLink(gate.Link);
             }
-            if (room.Mesh.valid)
+            gate.Link = default;
+            gate.Live = false;
+            Room room = gate.Room;
+            if (room.Mesh.valid && !room.Live)
             {
                 NavMesh.RemoveNavMeshData(room.Mesh);
+                room.Mesh = default;
             }
-            room.Link = default;
-            room.Mesh = default;
-            room.Live = false;
         }
 
-        private static void Clear()
+        // Also at raid end (RaidEnd): nothing of the last map's doors is kept.
+        internal static void Clear()
         {
             foreach (Room room in Rooms)
             {
-                try
+                foreach (Gate gate in room.Gates)
                 {
-                    Remove(room);
-                }
-                catch
-                {
-                    // the raid's navmesh is already gone
+                    try
+                    {
+                        Remove(gate);
+                    }
+                    catch
+                    {
+                        // the raid's navmesh is already gone
+                    }
                 }
             }
             Rooms.Clear();
-            _world = null;
+            _doors = new List<Door>();
         }
 
         // Test and debug: rooms by state.
@@ -560,9 +611,12 @@ namespace PathingFixes.Rooms
             foreach (Room r in Rooms)
             {
                 if (r.Live) live++;
-                if (r.Failed) failed++;
+                foreach (Gate g in r.Gates)
+                {
+                    if (g.Failed) failed++;
+                }
             }
-            return $"{Rooms.Count} rooms, {live} live, {failed} failed";
+            return $"{Rooms.Count} rooms, {live} live, {failed} doorway(s) failed";
         }
     }
 }

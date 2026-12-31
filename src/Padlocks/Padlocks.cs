@@ -6,6 +6,8 @@ using EFT;
 using EFT.GameTriggers;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using PathingFixes.Rooms;
+using PathingFixes.Doors;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -99,6 +101,20 @@ namespace PathingFixes
                 }
                 return _entries;
             }
+        }
+
+        // Raid end (RaidEnd): the last map's doors, crates and links are let go.
+        internal static void Clear()
+        {
+            if (_entries != null)
+            {
+                foreach (var e in _entries)
+                {
+                    RemoveThrough(e);
+                }
+            }
+            _entries = null;
+            _builtFor = IntPtr.Zero;
         }
 
         internal static Entry Find(WorldInteractiveObject target)
@@ -239,27 +255,20 @@ namespace PathingFixes
         // Padlocked and still locked: the state bots care about.
         internal static bool IsLive(Entry e) => e.Target != null && e.Target.DoorState == EDoorState.Locked && !WasShot(e);
 
-        // The doorway's closed carver: on = no navmesh through the door.
+        // The doorway's cut: on = no navmesh through the door.
         internal static void Block(Entry e, bool on)
         {
-            var c = e.Link != null ? e.Link.Carver_Closed : null;
-            if (c == null)
+            if (e.Door == null)
             {
                 return;
             }
-            if (!on && c.carving)
+            if (!on && Barriers.IsUp(e.Door))
             {
                 // Carving changes reach the navmesh a frame or more later. A link sampled now would snap its far end
                 // outside the hole that is still there, a spot it never joins (Pump Station on Customs).
                 e.SyncAt = Time.time + CarveSettle;
             }
-            bool was = c.enabled && c.carving;
-            c.enabled = true;
-            c.carving = on;
-            if (was != on && e.Door != null)
-            {
-                PathingApi.RaiseDoorwayBlockChanged(e.Door, on);
-            }
+            Barriers.Set(e.Door, on);
         }
 
         private const float CarveSettle = 1f;
@@ -286,11 +295,16 @@ namespace PathingFixes
             var n = Normal(e);
             var c = e.Leaf.center;
             c.y = e.Leaf.min.y + 0.3f;
-            if (!NavMesh.SamplePosition(c + n * 1.2f, out var pad, 1.0f, NavMesh.AllAreas)
-                || !NavMesh.SamplePosition(c - n * 1.2f, out var far, 1.0f, NavMesh.AllAreas))
+            bool padOk = Beside(c, n, out var pad, out string padWhy), farOk = Beside(c, -n, out var far, out string farWhy);
+            if (!padOk || !farOk)
             {
                 e.ThroughMode = -1;
-                Event(e, "no navmesh beside the doorway, no link through it");
+                if (RoomFloors.Has(e.Door))
+                {
+                    Event(e, "its room gets floor and a link once the door opens (room floors)");
+                    return;
+                }
+                Event(e, $"no navmesh beside the doorway at {e.Leaf.center.x:0.0},{e.Leaf.center.y:0.0},{e.Leaf.center.z:0.0}, no link through it (padlock side: {padWhy}; far side: {farWhy})");
                 return;
             }
             var data = new NavMeshLinkData
@@ -329,6 +343,64 @@ namespace PathingFixes
             }
             e.SyncTries = 0;
             Event(e, $"link through the doorway: {(want == 1 ? "one-way from the padlock side" : "two-way")}");
+        }
+
+        // Navmesh on one side of a doorway: right beside it, or up to 3 m straight out when the floor by the door was left
+        // out, as long as a body can walk there from the door in a straight line. The reason is for the log.
+        private static readonly float[] Out = { 1.2f, 1.8f, 2.4f, 3f };
+
+        private static bool Beside(Vector3 door, Vector3 way, out NavMeshHit at, out string why)
+        {
+            why = "none within 3 m";
+            at = default;
+            foreach (float d in Out)
+            {
+                if (!NavMesh.SamplePosition(door + way * d, out at, d == Out[0] ? 1.0f : 0.8f, NavMesh.AllAreas))
+                {
+                    continue;
+                }
+                var to = at.position;
+                if (Mathf.Abs(to.y + 0.3f - door.y) > 1f)
+                {
+                    why = $"only {to.y + 0.3f - door.y:+0.0;-0.0} m up or down";
+                    continue;
+                }
+                if (d == Out[0])
+                {
+                    why = "ok";
+                    return true;
+                }
+                string wall = InTheWay(door + way * 0.4f, to);
+                if (wall == null)
+                {
+                    why = $"ok, {d:0.0} m out";
+                    return true;
+                }
+                why = $"{d:0.0} m out, behind {wall}";
+            }
+            return false;
+        }
+
+        // Anything solid between two floor spots, at knee and chest height (door leaves don't count).
+        private static string InTheWay(Vector3 from, Vector3 to)
+        {
+            int player = LayerMask.NameToLayer("Player");
+            from.y = to.y;
+            foreach (float h in new[] { 0.5f, 1.3f })
+            {
+                Vector3 a = from + Vector3.up * h, b = to + Vector3.up * h;
+                foreach (RaycastHit hit in Physics.RaycastAll(a, b - a, Vector3.Distance(a, b), -1, QueryTriggerInteraction.Ignore))
+                {
+                    var col = hit.collider;
+                    if (col == null || col.GetComponentInParent<Player>() != null || col.GetComponentInParent<Door>() != null
+                        || player >= 0 && Physics.GetIgnoreLayerCollision(player, col.gameObject.layer))
+                    {
+                        continue;
+                    }
+                    return col.name;
+                }
+            }
+            return null;
         }
 
         // A path from the padlock side to the far side that takes the link (short), not a walk round or nothing.
@@ -708,12 +780,10 @@ namespace PathingFixes
             return true;
         }
 
-        // Whether the doorway is out of the navmesh right now (closed carver carving).
+        // Whether the doorway is out of the navmesh right now .
         public static bool IsDoorwayBlocked(WorldInteractiveObject target)
         {
-            var e = Padlocks.Find(target);
-            var c = e?.Link != null ? e.Link.Carver_Closed : null;
-            return c != null && c.enabled && c.carving;
+            return Padlocks.Find(target)?.Door is { } door && Barriers.IsUp(door);
         }
 
         // The link through a padlocked doorway (tests): its two ends, and 1 one-way / 2 two-way, 0 none, -1 no navmesh.
