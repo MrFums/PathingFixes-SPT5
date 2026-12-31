@@ -2,6 +2,10 @@
 
 The navmesh on post 1.0 is mostly fine as BSG actually did a good job with it this time around. However, there are a few gaps which are mostly exposed by mods that send bots further into the map; this mod aims to fix that.
 
+![Added navmesh on Shoreline, Woods and Interchange](imageExamples/added-navmesh.webp)
+
+*Green is the game's navmesh, blue is what the mod adds.*
+
 The navmesh is what bots walk on. If a spot doesn't have any, they can't go there. In SPT 5.0 it's missing from a lot of locked rooms and from big parts of Shoreline, Woods and Interchange. Some doors also stay blocked for bots after they've been unlocked.
 
 This doesn't send bots anywhere by itself. If it's the only bot mod you run you probably won't notice much.
