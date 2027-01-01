@@ -6,6 +6,7 @@ using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using PathingFixes.Doors;
+using PathingFixes.Floors;
 using PathingFixes.Rooms;
 using UnityEngine;
 
@@ -17,6 +18,7 @@ namespace PathingFixes
     //  - Debug: an in-raid wireframe of the navmesh and its links (config [Debug] "Draw navmesh").
     //  - Fills and rooms: navmesh fills for holes in the game's navmesh (Shoreline, Woods, Interchange) and room floors
     //    for rooms the game's navmesh leaves out, added when their door unlocks. Everywhere else the game's navmesh stays.
+    //  - Floors: stairs, hallways and roofs with no door that the game's navmesh leaves out (Shoreline's resort).
     [BepInPlugin(Guid, Name, Version)]
     public class PathingFixesPlugin : BasePlugin
     {
@@ -43,6 +45,8 @@ namespace PathingFixes
                 DoorLinks.Hook(harmony);
                 RoomFloors.Bind(Config);
                 RoomFloors.Hook(harmony);
+                AddedFloors.Bind(Config);
+                AddedFloors.Hook();
                 NavmeshView.Bind(Config);
                 ClassInjector.RegisterTypeInIl2Cpp<PathingFixesTicker>();
                 AddComponent<PathingFixesTicker>();
@@ -78,6 +82,7 @@ namespace PathingFixes
                 ManagedLinks.Tick();
                 AreaBlocks.Tick();
                 RoomFloors.Tick();
+                AddedFloors.Tick();
                 DoorGaps.Tick();
             }
             catch (Exception ex)
