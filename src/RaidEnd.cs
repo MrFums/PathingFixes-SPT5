@@ -2,6 +2,7 @@ using System;
 using Comfort.Common;
 using EFT;
 using PathingFixes.Doors;
+using PathingFixes.Floors;
 using PathingFixes.Rooms;
 
 namespace PathingFixes
@@ -29,6 +30,7 @@ namespace PathingFixes
                 return;
             }
             Run(RoomFloors.Clear);
+            Run(AddedFloors.Clear);
             Run(Padlocks.Clear);
             Run(DoorWatch.Clear);
             Run(Barriers.Clear);

@@ -14,6 +14,7 @@ The command is in the [README](README.md#building). You can put your SPT path in
 - `src/Padlocks`: the 1.3 padlocks and `PadlockApi`
 - `src/Fills`: loads the added areas
 - `src/Rooms`: adds a room's floor when its door is unlocked
+- `src/Floors`: adds stairs, hallways and roofs that have no door
 - `src/Api`, `src/PathingApi.cs`: the API
 - `src/Debug`: `Draw navmesh`
 - `assets`: the navmesh data, copied next to the DLL
@@ -57,6 +58,17 @@ Blackout Labs has no navmesh, so it gets a copy of the normal Labs one if nothin
 Each room has its own small bundle. It goes in when the first of its doors is unlocked and comes out if they're all locked again.
 
 Check new rooms for fires, minefields and sniper zones. One on Shoreline had a fire right inside the way in and killed every bot, so I took it out.
+
+## Added floors
+
+For stairs, hallways and roofs the navmesh misses with no door in front. `AddedFloors` builds them at raid start from `floors/<map>-floors.json`, in the file's order, so a floor can join on to one before it. A new one only needs an entry in that file.
+
+- `checks`: spots that must still be at that height, or the floor is skipped
+- `flats`, `ramps`: where the middle of a bot can go, so keep them clear of walls
+- `links`: joins to the floor around it, `oneWay` if bots can only go from `from` to `to`
+- `routes`: tested after it's added. If a `required` one never works the floor is taken out again. `max` fails a route that's only a detour
+
+The resort's numbers come from raycasting the building on a 0.25 m grid in raid.
 
 ## Agent types
 

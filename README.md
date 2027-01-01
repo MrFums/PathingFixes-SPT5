@@ -14,6 +14,7 @@ This doesn't send bots anywhere by itself. If it's the only bot mod you run you 
 
 - Adds navmesh to the big empty areas on Shoreline, Woods and Interchange.
 - Adds navmesh to just over 100 rooms, mostly locked ones. A room gets it when its door is unlocked.
+- Adds navmesh to the stairs, 2nd floor and roof of the resort's east wing on Shoreline.
 - Gives Blackout Labs the navmesh from normal Labs, as it has none. Skipped if another mod already added one.
 - Bots can path through doors once they're unlocked. Locked doors and shut gates block them.
 - Bots can open padlocked doors, from the side the padlock is on. They don't aim at it, the padlock drops and you hear a shot.
@@ -36,6 +37,7 @@ Press F12 in game. With Fika, the host or headless settings are the ones that co
 | --- | --- |
 | Navmesh fills | The added areas, all of them or per map. Next raid. |
 | Room floors | The added rooms. Next raid. |
+| Added floors | The added stairs, hallways and roofs. Next raid. |
 | Draw navmesh | Shows the navmesh around you. Off by default, costs some FPS. |
 | Draw radius, Draw tile size | How far and how fine it draws. |
 

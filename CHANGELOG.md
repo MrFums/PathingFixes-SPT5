@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added navmesh to the resort's east wing on Shoreline: the two broken staircases, the 2nd floor and the roof
+
 ## 1.0.0
 
 First full release, for SPT 5.0.

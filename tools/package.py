@@ -1,5 +1,5 @@
 """Builds the release from a Release build: dist/PathingFixes-<version>-spt5/BepInEx/plugins/PathingFixes/ and
-dist/PathingFixes-<version>-spt5.zip (the DLL, LICENSE, fills/ and rooms/; nothing else). The version comes from PathingFixes.csproj.
+dist/PathingFixes-<version>-spt5.zip (the DLL, LICENSE, fills/, rooms/ and floors/; nothing else). The version comes from PathingFixes.csproj.
 
 usage: python tools/package.py [--build] [--pre=2]     --build runs `dotnet build -c Release` first; --pre=2 names the
 zip <version>-pre2. Every zip ends in -spt5."""
@@ -16,7 +16,7 @@ version = re.search(r"<Version>([^<]+)</Version>", csproj).group(1).strip()
 
 # what the plugin folder holds: the DLL plus every data file the loaders read
 files = ["PathingFixes.dll"]
-for sub in ("fills", "rooms"):
+for sub in ("fills", "rooms", "floors"):
     src = os.path.join(ROOT, "assets", sub)
     names = sorted(os.listdir(src))
     built = os.path.join(OUT, sub)
@@ -44,7 +44,8 @@ if os.path.exists(zip_path):
     os.remove(zip_path)
 with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for d in ("BepInEx/", "BepInEx/plugins/", "BepInEx/plugins/PathingFixes/",
-              "BepInEx/plugins/PathingFixes/fills/", "BepInEx/plugins/PathingFixes/rooms/"):
+              "BepInEx/plugins/PathingFixes/fills/", "BepInEx/plugins/PathingFixes/rooms/",
+              "BepInEx/plugins/PathingFixes/floors/"):
         z.writestr(d, "")
     for f in files:
         z.write(os.path.join(plugin, f), "BepInEx/plugins/PathingFixes/" + f)
